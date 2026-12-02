@@ -1,0 +1,195 @@
+# Block 5 – Report:
+# Extreme Hot-Dry Events and Their Impact on Forest Carbon Fluxes
+
+
+## 1. Overview
+
+This project investigates the relationship between compound dry-and-hot extreme events and ecosystem carbon fluxes using eddy covariance observations from the FLUXNET database and the Dheed database of compound dry-and-hot extreme events.
+
+Five FLUXNET tower sites are included in the initial data preparation. However, only the FLUXNET tower site at Lanzhot, Czech Republic (ID: CZ-Lnz), is considered for the subsequent analysis and interpretation.
+
+The analysis focuses on two carbon flux variables:
+
+- Net Ecosystem Exchange (NEE): Represents the net exchange of carbon dioxide between the ecosystem and the atmosphere.
+
+- Gross Primary Production (GPP): Represents the total carbon uptake by the ecosystem through photosynthesis.
+
+The Dheed database is used to identify and describe compound dry-and-hot extreme events affecting the grid cell containing the selected tower location.
+
+By combining the identified event periods with the FLUXNET observations, the project aims to investigate how these extreme climatic conditions are associated with changes in ecosystem carbon uptake and exchange, particularly in terms of GPP and NEE.
+
+
+## 2. Workflow – How to reproduce the analysis
+
+Follow the steps below to reproduce data preparation and analysis.
+
+### Step 1 – Clone the repository
+
+Clone or download the GitHub repository to your local computer.
+
+
+### Step 2 – Install the required software and packages
+
+Open the project in RStudio. The working directory should be set to the repository root (datascience_env_monit/).
+
+Make sure that R and Quarto are installed.
+
+Install the required R packages listed in the Requirements section below.
+
+
+### Step 3 – Obtain and store the FluxNet data
+
+The raw FLUXNET data are not included in this GitHub repository and must be obtained separately. Access may require registration or acceptance of the applicable data-use conditions
+
+The raw data used in this analysis were obtained through the [FLUXNET Shuttle](https://fluxnet.org/data/fluxnet2015-dataset/).
+
+Select and download the FLUXNET datasets for the five tower sites. The subsequent analysis focuses on CZ-Lnz (Lanzhot), Czech Republic.
+
+To obtain the corresponding data, use the following FLUXNET Shuttle snapshot information:
+
+- **Snapshot:** `fluxnet_shuttle_snapshot_20261113T111801`
+- **Data version:** `v1.3`
+- **Run:** `r1`
+
+The corresponding site-specific dataset citations are provided in the References section of the report.
+
+The raw FLUXNET data are not included in this GitHub repository and must be obtained separately. Access may require registration or acceptance of the applicable data-use conditions.
+
+Place the ZIP archives in: `data/raw/`
+
+
+### Step 4 – Prepare the FluxNet data
+
+Run the script `Assignments/BlocK-5_Dheed-Report/Unzip-and-load-fluxnet-data.R`
+
+The script reads and combines the half-hourly FLUXNET data from all ZIP files stored in `data/raw/`. It extracts and retains the site ID for each observation, allowing the data from different tower sites to be distinguished.
+
+The script uses a reusable function called `read_hh()` to:
+
+- Read the half-hourly CSV files directly from the ZIP archives.
+- Select meteorological and carbon flux variables.
+- Convert timestamps.
+- Extract tower site identifier.
+
+The function is applied to all available ZIP archives using `purrr::map_dfr()`, combining the site dataset into one data frame.
+
+**Output:**
+
+`data/processed/hh_all.csv`
+
+
+
+### Step 5 – Download and prepare Dheed data
+
+Run the script `scripts/block5/03_dheed.R`.
+
+The script uses the tower information defined in `scripts/block5/block5_sites.R` to identify the geographical coordinates and observation periods of the FLUXNET sites.
+
+The preparation includes:
+
+- Downloading the Dheed LabelCube (Zarr) and EventStats (CSV) datasets from Zenodo.
+- Extracting daily event labels from the 0.25° grid cells containing the geographical coordinates of each tower.
+- Restricting the extraction to the available FLUXNET observation periods and the Dheed data period (1950–2023).
+- Identifying compound dry-and-hot events that reached each tower.
+- Linking the tower-level event information with the corresponding whole-event statistics.
+- Exporting the prepared datasets.
+
+The output files are:
+
+- `dheed_events_my_sites.csv`: one row per event that reached a tower, including the number of event days at the tower and whole-event statistics.
+- `dheed_daily_flags_my_sites.csv`: daily event flags and event labels for each tower.
+
+The Dheed datasets are downloaded automatically from Zenodo and do not need to be downloaded manually.
+
+
+### Step 6 – Run the analysis
+
+Open and render the Quarto document `Assignments/BlocK-5_Dheed-Report/Report-5_Dheed-Report.qmd`
+
+The report loads the prepared FluxNet and Dheed datasets for the site-specific analysis.
+
+---
+
+## 3. GitHub-Repository structure
+
+The Block_5_Dheed-Report-folder contains the following files:
+
+```text
+
+datascience_env_monit/
+│
+├── Assignments/
+│   └── BlocK-5_Dheed-Report/
+│       ├── 0_README.md
+│       ├── 1_setup_sites.R
+│       ├── 2_prepare_fluxnet-data.R
+│       ├── 3_download-&-extract_dheed-events.qmd
+│       └── 4_Report-Extreme-Event-Analysis.qmd
+│       └── 5_Report-Extreme-Event-Analysis.html
+
+```
+
+## 4. Recommended local structure
+
+To run the scripts properly the following local repository structure is recommended:
+
+datascience_env_monit/
+│
+├── Assignments/
+│   └── BlocK-5_Dheed-Report/
+│       ├── 0_README.md
+│       ├── 1_setup_sites.R
+│       ├── 2_prepare_fluxnet-data.R
+│       ├── 3_download-&-extract_dheed-events.qmd
+│       └── 4_Report-Extreme-Event-Analysis.qmd
+│       └── 5_Report-Extreme-Event-Analysis.html
+├── data/
+│   ├── raw/
+│   ├── processed/
+│   └── external/
+│       └── dheed/
+│
+
+
+
+## 5. Requirements
+
+The workflow uses R and Quarto.
+
+The following R packages are required:
+
+-  here
+-  dplyr
+-  tidyr
+-  ggplot2
+-  lubridate
+-  knitr
+-  kableExtra
+-  maps
+-  readr
+-  purrr
+-  data.table
+-  patchwork
+-  stringr
+-  terra
+
+Quarto must also be installed separately to render the report.
+
+
+
+## 6. Data management and GitHub
+
+The original and processed datasets are not included in this GitHub repository because of their size and data-management considerations.
+
+The following directories should be excluded from version control:
+
+```gitignore
+data/raw/
+data/processed/
+data/external/
+```
+
+Users must obtain the FluxNet ZIP archives separately. The Dheed data are downloaded automatically by the preprocessing script.
+
+The scripts, Quarto source document and README are maintained in GitHub to document the workflow and support reproducibility.
+

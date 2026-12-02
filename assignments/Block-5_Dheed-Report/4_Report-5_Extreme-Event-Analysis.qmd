@@ -1,0 +1,1171 @@
+
+
+
+---
+title: "Extreme Hot-Dry Events and Their Impact on Forest Carbon Fluxes"
+author: "B.Becker"
+date: "2026-11-29"
+format:
+  html:
+    embed-resources: true
+    code-fold: true
+    code-summary: "Show code"
+    toc: true
+    toc-depth: 2
+    include-in-header:
+      text: |
+        <style>
+          /* Full-width page layout */
+          #quarto-content {
+            max-width: 100%;
+            width: 100%;
+          }
+
+          .page-columns {
+            max-width: 100%;
+          }
+
+          #quarto-header {
+            width: 100%;
+          }
+
+          /* Bold title */
+          h1.title {
+            font-family: var(--bs-body-font-family) !important;
+            font-weight: bold;
+          }
+
+          /* Justified text */
+          p {
+            text-align: justify;
+            text-justify: inter-word;
+          }
+
+          /* Subtle border around plots */
+          .cell-output-display {
+            border: 1px solid #D0D0D0;
+            padding: 8px;
+            border-radius: 2px;
+          }
+        </style>
+execute:
+  warning: false
+---
+
+
+
+
+```{r setup}
+required_packages <- c(
+  "here",
+  "dplyr",
+  "tidyr",
+  "ggplot2",
+  "lubridate",
+  "knitr",
+  "kableExtra",
+  "maps",
+  "maps",
+  "readr",
+  "purrr",
+  "data.table",
+  "patchwork"
+  )
+
+new_packages <- required_packages[
+  !required_packages %in% installed.packages()[, "Package"]
+]
+
+if (length(new_packages) > 0) {
+  install.packages(
+    new_packages,
+    repos = "https://cloud.r-project.org"
+  )
+}
+
+invisible(lapply(required_packages, library, character.only = TRUE))
+
+
+
+
+knitr::opts_chunk$set(echo = TRUE)
+
+## Data preparation
+
+# Dheed data
+
+# Dheed data set path to downloaded and pre-processed Dheed data
+d <- here::here("data", "external", "dheed")
+
+
+
+
+# load site-specific event data
+site_events <- read.csv(
+  file.path(d, "dheed_events_my_sites.csv")
+)
+# select events from site CZ-Lnz
+cz_events <- subset(site_events, site_id == "CZ-Lnz")
+
+
+# Fluxtower data
+
+# set absolute path to the unzipped Fluxtower data sets
+# FLUXNET data directory
+flux_path <- here::here("data", "processed", "hh_all.csv")
+
+
+
+# load CZ-Lnz data and the required columns
+flux_cz <- data.table::fread(
+  flux_path,
+  select = c("time", "site", "GPP_NT_VUT_REF", "NEE_VUT_REF"),
+  key = "site"
+)[site == "CZ-Lnz"]
+
+
+# replace possible -9999 with NA in GPP and NEE
+flux_cz$GPP_NT_VUT_REF[flux_cz$GPP_NT_VUT_REF == -9999] <- NA
+flux_cz$NEE_VUT_REF[flux_cz$NEE_VUT_REF == -9999] <- NA
+
+# extract the date from the half-hourly timestamp
+flux_cz$date <- as.Date(flux_cz$time)
+
+# calculate daily mean GPP and NEE, ignoring missing values
+daily_flux <- flux_cz[, .(
+  GPP = if (all(is.na(GPP_NT_VUT_REF))) NA_real_
+        else mean(GPP_NT_VUT_REF, na.rm = TRUE),
+  NEE = if (all(is.na(NEE_VUT_REF))) NA_real_
+        else mean(NEE_VUT_REF, na.rm = TRUE)
+), by = date]
+
+
+```
+
+## **1. Introduction**
+
+This study investigates the responses of ecosystem carbon fluxes to extreme drought and heat events at the Lanzhot Fluxtower site in the Czech Republic in 2015 and 2017. As compound dry-hot events are expected to intensify under climate change, understanding their effects on terrestrial carbon exchange is essential for assessing ecosystem resilience and carbon sequestration capacity. Using Gross Primary Productivity (GPP), which represents carbon uptake through photosynthesis, and Net Ecosystem Exchange (NEE), which describes the net exchange of CO₂ between the ecosystem and atmosphere, the study examines changes in carbon fluxes during four identified events, their deviations from typical seasonal conditions and subsequent post-event recovery.
+
+## **2. Study Site**
+
+The study site is located near Lanzhot in the Czech Republic, at approximately 48.68°N and 16.95°E. The site is characterized by lowland floodplain forest stands (deciduous broadleaf forest) and a temperate climate with warm summers and cold, windy winters. It was selected for this study to investigate the effects of extreme drought and heat events on broadleaf forest ecosystems, particularly their responses to combined environmental stress and their capacity to recover following such events.
+
+
+```{r}
+# prepare the study site characteristics
+site_info <- data.frame(
+  Characteristic = c(
+    "Name",
+    "Site ID",
+    "Country",
+    "Latitude",
+    "Longitude",
+    "Vegetation type",
+    "Climate"
+  ),
+  Description = c(
+    "Lanzhot",
+    "CZ-Lnz",
+    "Czech Republic",
+    "48.68°",
+    "16.95°",
+    "Deciduous Broadleaf Forest",
+    "Temperate"
+  )
+)
+
+# Display the study site table
+knitr::kable(
+  site_info,
+  format = "html",
+  caption = " ",
+  col.names = c("Characteristic", "Description"),
+  align = "ll",
+  table.attr = 'class="table table-sm table-striped" style="width: 30%; margin-left: auto; margin-right: auto;"'
+) |>
+  kableExtra::kable_styling(
+    bootstrap_options = c("hover", "condensed"),
+    full_width = FALSE,
+    position = "center",
+    font_size = 13
+  ) |>
+  kableExtra::row_spec(0, bold = TRUE) |>
+  kableExtra::column_spec(1, bold = TRUE)
+```
+
+<div style="font-size: 0.85em; color: #555; text-align: left; margin-top: 15px; margin-bottom: 30px; line-height: 1.35;">
+**Table 1. Characteristics of the FluxFluxtower study side.**
+</div>
+
+
+## **3. Methods**
+
+#### **3.1 Data Source and preparation**
+The analysis used two datasets: half-hourly carbon flux measurements from the Lanzhot Fluxtower site and the Dheed dataset, which provides information on extreme drought and heat events. 
+
+The Fluxtower dataset included Gross Primary Productivity (GPP) and Net Ecosystem Exchange (NEE), which were used to assess ecosystem carbon exchange. Carbon fluxes were processed using the Variable u* Threshold (VUT) method to account for uncertainties associated with nighttime flux measurements and friction velocity (u*) filtering. Data quality control and assessment of data availability were conducted prior to this analysis. The present study uses the quality-controlled daily NEE and GPP data sets.
+
+The Dheed database was used to identify compound dry-hot events at the Lanzhot Fluxtower site. It is based on ERA5 reanalysis data covering 1950–2023 (Weynants et al., 2025). Hot days are defined by daily maximum temperatures above the local 99th percentile, while dry days correspond to water-balance conditions below the 1st percentile over 30-, 90- or 180-day periods. Drought conditions are quantified using the Precipitation–Evapotranspiration Index (PEI), which represents the cumulative water balance between precipitation and reference evapotranspiration (ET₀), with lower values indicating drier conditions. Compound events consist of at least three consecutive days of simultaneous hot and dry conditions. Event labels were extracted from the Dheed LabelCube for the specific grid cell containing the tower, ensuring that only events actually reaching the site were included. Event statistics were linked to these labels, combining event duration at the tower with characteristics of the entire spatially connected event.
+
+#### **3.2 Investigated Events**
+Four extreme dry-hot events were investigated at the Lanzhot site (Table 2). The events differed in duration, heat intensity, and the timescale over which drought conditions were most pronounced. Three events occurred in 2015 (E1–E3) and one in 2017 (E4). Their duration ranged from 3 to 11 days, with mean maximum temperatures between 33.5 and 35.4 °C.
+Drought severity varied across the events and timescales, as indicated by negative Precipitation-Evapotranspiration values (PEI values).<br>
+Each event exhibits different extremes, E1: Strongest short-term drought signal, E2: High temperatures, the hottest event, E3: Longest-lasting event, with a duration of 11 days, E4: Strongest drought signal at medium- and long-term timescales (90 and 180 days).
+
+```{r}
+# convert event dates to Date format
+cz_events$first_day_at_tower <- as.Date(cz_events$first_day_at_tower)
+cz_events$last_day_at_tower <- as.Date(cz_events$last_day_at_tower)
+
+# create a summary table of the four events
+event_table <- data.frame(
+  Event = paste0("E", 1:nrow(cz_events)),
+  Period = paste(
+    format(cz_events$first_day_at_tower, "%d %b %Y"),
+    format(cz_events$last_day_at_tower, "%d %b %Y"),
+    sep = " – "
+  ),
+  Duration = paste(cz_events$days_at_tower, "days"),
+  `Mean Tmax (°C)` = round(cz_events$t2mmax_mean, 1),
+  `PEI (30 days)` = round(cz_events$pei_30_mean, 2),
+  `PEI (90 days)` = round(cz_events$pei_90_mean, 2),
+  `PEI (180 days)` = round(cz_events$pei_180_mean, 2),
+  check.names = FALSE
+)
+
+# display the formatted event summary table
+knitr::kable(
+  event_table,
+  format = "html",
+  caption = " ",
+  align = "c",
+  escape = FALSE,
+  table.attr = 'class="table table-sm table-striped"'
+) |>
+  kableExtra::kable_styling(
+    bootstrap_options = c("hover", "condensed"),
+    full_width = FALSE,
+    position = "center",
+    font_size = 13
+  ) |>
+  kableExtra::row_spec(0, bold = TRUE) |>
+  kableExtra::column_spec(1, bold = TRUE)
+```
+<div style="font-size: 0.85em; color: #555; text-align: left; margin-top: 15px; margin-bottom: 30px; line-height: 1.35;">
+**Table 2. Characteristics of the four extreme dry-hot events** investigated at the Lanzhot Fluxtower site. Event dates and duration refer to the days at the Lanzhot grid cell, while mean maximum temperature and PEI values represent averages across the entire spatially connected event.
+</div>
+
+#### **3.3 Time Series for Net Ecosystem Exchange and Gross Primary Productivity**
+To assess ecosystem carbon flux responses to extreme dry-hot events, time series of Gross Primary Productivity (GPP) and Net Ecosystem Exchange (NEE) were investigated for each event. The analysis covered 10 days before the event, the event period, and the 10 days following its end. This approach allowed the study of flux dynamics before, during, and after each event, providing insights into the immediate ecosystem response.
+
+#### **3.4 Seasonal-Adjusted Anomalies of Carbon Fluxes**
+To assess deviations in ecosystem carbon fluxes from typical seasonal conditions, daily GPP and NEE values were compared with a seasonal reference calculated separately for each variable. For each calendar day, reference means and standard deviations were calculated using a 31-day moving window centred on that day, based on observations from all available measurement years, while excluding the respective identified Dheed event days.<br>
+Daily anomalies were calculated as the difference between observed fluxes and the corresponding seasonal reference mean. These anomalies were subsequently standardized using Z-scores, obtained by dividing the difference by the reference standard deviation. <br>
+Positive and negative Z-scores indicate carbon flux values above and below their expected seasonal levels, respectively. This approach allowed the identification and quantification of unusual carbon flux responses during and following extreme drought and heat events.
+
+#### **3.5 Assessment of Post-Event Recovery of Carbon Fluxes**
+Post-event recovery was evaluated over the 30 days following each Dheed event to determine how quickly GPP and NEE returned to their typical seasonal conditions. Recovery was considered achieved when the standardized seasonal anomalies, expressed as Z-scores, remained within the range of −0.5 to +0.5 for at least five consecutive days.<br>
+Additionally, the percentage of post-event days within this range was calculated to identify periods when carbon fluxes temporarily returned to normal conditions. Based on these criteria, events were classified as fully recovered, partially recovered, or not recovered.
+
+# **4. Results**
+
+#### **4.1 Temporal Evolution of Carbon Fluxes**
+
+```{r}
+# timeseries for NEE & GPP during Dheed events
+
+# Calculate common y-axis limits for each variable
+get_y_limits <- function(variable) {
+
+  values <- daily_flux[
+    !is.na(get(variable)),
+    get(variable)
+  ]
+
+  range(values, finite = TRUE) +
+    c(-1, 1) * diff(range(values, finite = TRUE)) * 0.05
+}
+```
+
+
+```{r}
+#| fig-width: 12
+#| fig-height: 4
+#| out-width: "100%"
+
+
+
+# Define a function to plot one variable for one year
+plot_event_year <- function(variable, year) {
+
+  # Select events from the requested year
+  events <- cz_events[
+    format(cz_events$first_day_at_tower, "%Y") == as.character(year),
+  ]
+
+  # Define plotting period
+  plot_start <- min(events$first_day_at_tower) - 10
+  plot_end <- max(events$last_day_at_tower) + 10
+
+  # Select daily flux data
+  plot_data <- daily_flux[
+    date >= plot_start & date <= plot_end
+  ]
+
+  # Define y-axis label
+  y_label <- if (variable == "GPP") {
+    expression("GPP (" *
+               mu * "mol CO"[2] ~ m^{-2} ~ s^{-1} * ")")
+  } else {
+    expression("NEE (" *
+               mu * "mol CO"[2] ~ m^{-2} ~ s^{-1} * ")")
+  }
+
+  # Common y-axis limits for both years
+  y_limits <- get_y_limits(variable)
+
+  # Create plot
+  ggplot(plot_data, aes(x = date, y = .data[[variable]])) +
+
+    geom_rect(
+      data = events,
+      aes(
+        xmin = first_day_at_tower,
+        xmax = last_day_at_tower + 1,
+        ymin = -Inf,
+        ymax = Inf
+      ),
+      inherit.aes = FALSE,
+      fill = "orange",
+      alpha = 0.2
+    ) +
+
+    geom_line(
+      color = "darkblue",
+      linewidth = 0.9,
+      na.rm = TRUE
+    ) +
+
+    scale_y_continuous(limits = y_limits) +
+
+    scale_x_date(
+      date_breaks = "5 days",
+      date_labels = "%d %b"
+    ) +
+
+    labs(
+      title = paste(year),
+      x = NULL,
+      y = y_label
+    ) +
+
+    theme_bw() +
+
+    theme(
+      plot.title = element_text(
+        size = 18,
+        face = "bold",
+        hjust = 0.5
+      ),
+      axis.title = element_text(size = 15),
+      axis.text = element_text(size = 13),
+      axis.text.x = element_text(
+        angle = 45,
+        hjust = 1
+      ),
+      panel.border = element_rect(
+        colour = "grey40",
+        fill = NA,
+        linewidth = 0.5
+      )
+    )
+}
+
+
+# Create GPP plots
+p_gpp_2015 <- plot_event_year("GPP", 2015)
+p_gpp_2017 <- plot_event_year("GPP", 2017)
+
+# Create NEE plots
+p_nee_2015 <- plot_event_year("NEE", 2015)
+p_nee_2017 <- plot_event_year("NEE", 2017)
+
+
+# Combine plots using patchwork
+library(patchwork)
+
+combined_plot_NEE <- p_nee_2015 | p_nee_2017
+combined_plot_GPP <- p_gpp_2015 | p_gpp_2017
+
+
+# Display combined figures
+print(combined_plot_NEE)
+```
+<div style="font-size: 0.85em; color: #555; text-align: left; margin-top: 3px; margin-bottom: 30px; line-height: 1.35;">
+**Figure 1. Net Ecosystem Exchange (NEE), Times Series of Daily Means.**<br>
+Temporal evolution 10 days before, during and 10 days after the investigated Dheed events at the Fluxtower site. The four identified extreme dry-hot events (E1–E4) are highlighted in yellow.
+</div>
+
+Under normal conditions, NEE typically exhibits a pronounced diurnal pattern, reflecting daytime CO₂ uptake through photosynthesis and nighttime CO₂ release through ecosystem respiration. During the investigated drought periods, this regular day–night fluctuation became less pronounced or temporarily disappeared, suggesting a disruption of the usual daily carbon exchange dynamics. However, the magnitude and direction of the NEE response varied. Despite these fluctuations, NEE remained predominantly negative, indicating that the ecosystem maintained its function as a net carbon sink throughout the investigated periods. Overall, no consistent relationship between drought occurrence and the direction or magnitude of NEE changes could be identified.
+
+
+```{r}
+#| fig-width: 12
+#| fig-height: 5
+#| out-width: "100%"
+
+print(combined_plot_GPP)
+
+
+```
+ <div style="font-size: 0.85em; color: #555; text-align: left; margin-top: 3px; margin-bottom: 30px; line-height: 1.35;">
+**Figure 2. Gross Primary Productivity (GPP), Time Series of Daily Means.**<br>
+Temporal evolution 10 days before, during and 10 days after the investigated Dheed events at the Fluxtower site. The four identified extreme dry-hot events (E1–E4) are highlighted in yellow.
+</div>
+
+
+In 2015, when three drought events (E1–E3) occurred in relatively close succession, each event coincided with a temporary decline in GPP, although the magnitude varied. The repeated reductions indicate a consistent response during the successive drought periods. In contrast, in 2017 (E4), GPP was already showing a gradual decline prior to the drought event. During the event, GPP showed only a slight increase from the previously declining levels, while the usual diurnal fluctuations were largely absent. <br>
+Thus, while the drought periods in 2015 were characterized by distinct temporary reductions in GPP, the 2017 event occurred against a background of already declining GPP and reduced diurnal variability. These contrasting temporal patterns suggest that antecedent conditions may have played a role in shaping the ecosystem's GPP dynamics.
+
+
+#### **4.2 Seasonal-adjusted anomalies of GPP and NEE**
+Seasonal-adjusted standardized anomalies revealed deviations from typical seasonal conditions and highlighted differences in ecosystem carbon exchange between 2015 and 2017. <br>
+
+NEE anomalies showed greater temporal variability than GPP anomalies, with differences between the two years. In 2015, NEE anomalies fluctuated around typical seasonal conditions during the drought events, followed by a shift towards more positive values in the post-event periods. In 2017, NEE anomalies initially became more and more negative before shifting again. 
+
+GPP anomalies were predominantly negative during all four drought events, indicating below-average photosynthetic activity. The magnitude of these negative anomalies varied considerably, with the strongest mean reduction observed in 2017 (E4; −1.16 Z), whereas the anomalies in 2015 were generally weaker, particularly during the longest-lasting event (E3; approximately −0.19 Z). In addition, negative GPP anomalies were particularly evident during the post-event periods, suggesting that reductions in photosynthetic activity could persist beyond the immediate drought periods.
+
+Overall, the anomaly patterns highlight contrasting responses of the two carbon flux components. Whereas GPP anomalies were predominantly negative, indicating below-average photosynthetic activity, NEE anomalies exhibited greater variability, with the strongest positive deviations occurring after the drought events. This contrast suggests that deviations in net ecosystem carbon exchange were not necessarily synchronized with changes in photosynthetic activity and that drought-related effects could persist beyond the event periods.
+
+
+```{r}
+# extract year, month and day of year
+daily_flux$year <- as.integer(format(daily_flux$date, "%Y"))
+daily_flux$month <- as.integer(format(daily_flux$date, "%m"))
+daily_flux$doy <- as.integer(format(daily_flux$date, "%j"))
+
+# correct day of year after February in leap years
+leap_year <- (daily_flux$year %% 4 == 0 &
+              daily_flux$year %% 100 != 0) |
+              daily_flux$year %% 400 == 0
+
+daily_flux$doy[leap_year & daily_flux$month > 2] <-
+  daily_flux$doy[leap_year & daily_flux$month > 2] - 1
+
+# identify all Dheed event days
+daily_flux$event_day <- FALSE
+
+for (i in seq_len(nrow(cz_events))) {
+  daily_flux$event_day <-
+    daily_flux$event_day |
+    (daily_flux$date >= cz_events$first_day_at_tower[i] &
+     daily_flux$date <= cz_events$last_day_at_tower[i])
+}
+
+
+# define a function to calculate seasonal reference values
+calculate_reference <- function(data, variable, target_year) {
+
+  # prepare an empty results table
+  reference <- data.frame(
+    doy = 1:365,
+    seasonal_mean = NA_real_,
+    seasonal_sd = NA_real_
+  )
+
+  # select reference observations from other years
+  reference_data <- data[
+    data$year != target_year & !data$event_day,
+  ]
+
+  # calculate the seasonal mean and standard deviation
+  for (d in 1:365) {
+
+    # select observations within a 15-day window
+    window <- pmin(abs(reference_data$doy - d),
+                   365 - abs(reference_data$doy - d)) <= 15
+
+    values <- reference_data[[variable]][window]
+    values <- values[!is.na(values)]
+
+    # calculate reference statistics
+    if (length(values) >= 10) {
+      reference$seasonal_mean[d] <- mean(values)
+      reference$seasonal_sd[d] <- sd(values)
+    }
+  }
+
+  return(reference)
+}
+
+
+# calculate seasonal anomalies for each event year
+for (yr in unique(format(cz_events$first_day_at_tower, "%Y"))) {
+
+  # convert year to numeric
+  yr <- as.integer(yr)
+
+  # calculate seasonal references
+  ref_gpp <- calculate_reference(daily_flux, "GPP", yr)
+  ref_nee <- calculate_reference(daily_flux, "NEE", yr)
+
+  # calculate GPP anomalies
+  daily_flux$GPP_anomaly[daily_flux$year == yr] <-
+    daily_flux$GPP[daily_flux$year == yr] -
+    ref_gpp$seasonal_mean[daily_flux$doy[daily_flux$year == yr]]
+
+  # calculate NEE anomalies
+  daily_flux$NEE_anomaly[daily_flux$year == yr] <-
+    daily_flux$NEE[daily_flux$year == yr] -
+    ref_nee$seasonal_mean[daily_flux$doy[daily_flux$year == yr]]
+
+  # calculate standardized anomalies
+  daily_flux$GPP_z[daily_flux$year == yr] <-
+    daily_flux$GPP_anomaly[daily_flux$year == yr] /
+    ref_gpp$seasonal_sd[daily_flux$doy[daily_flux$year == yr]]
+
+  daily_flux$NEE_z[daily_flux$year == yr] <-
+    daily_flux$NEE_anomaly[daily_flux$year == yr] /
+    ref_nee$seasonal_sd[daily_flux$doy[daily_flux$year == yr]]
+}
+```
+
+
+
+
+```{r}
+#| fig-width: 12
+#| fig-height: 5
+#| out-width: "100%"
+
+
+# Plotting time series for NEE & GPP anomalies during drought events
+
+# Define a function to plot one variable for one year
+plot_event_year <- function(variable, year) {
+
+  # Select events from the requested year
+  events <- cz_events[
+    format(cz_events$first_day_at_tower, "%Y") == as.character(year),
+  ]
+
+  # Define plotting period with 10 days before and after
+  plot_start <- min(events$first_day_at_tower) - 10
+  plot_end <- max(events$last_day_at_tower) + 10
+
+  # Select daily anomaly data
+  plot_data <- daily_flux[
+    date >= plot_start & date <= plot_end
+  ]
+
+  # Calculate common y-axis limits using the complete dataset
+  all_values <- daily_flux[[variable]]
+  max_abs <- max(abs(all_values), na.rm = TRUE)
+  y_limits <- c(-max_abs, max_abs)
+
+  # Define y-axis label
+  if (variable == "GPP_z") {
+    y_label <- "GPP anomaly (z-score)"
+  } else if (variable == "NEE_z") {
+    y_label <- "NEE anomaly (z-score)"
+  }
+
+  # Create plot
+  ggplot(plot_data, aes(x = date, y = .data[[variable]])) +
+
+    geom_rect(
+      data = events,
+      aes(
+        xmin = first_day_at_tower,
+        xmax = last_day_at_tower + 1,
+        ymin = -Inf,
+        ymax = Inf
+      ),
+      inherit.aes = FALSE,
+      fill = "orange",
+      alpha = 0.2
+    ) +
+
+    geom_hline(
+      yintercept = 0,
+      linetype = "dashed",
+      color = "black",
+      linewidth = 0.6
+    ) +
+
+    geom_line(
+      color = "darkblue",
+      linewidth = 0.9,
+      na.rm = TRUE
+    ) +
+
+    scale_y_continuous(
+      limits = y_limits
+    ) +
+
+    # Show dates every 2 days instead of every 7 days
+    scale_x_date(
+      date_breaks = "3 days",
+      date_labels = "%d %b"
+    ) +
+
+    labs(
+      title = paste(year),
+      x = "Date",
+      y = y_label
+    ) +
+
+    theme_bw() +
+
+    theme(
+      # Larger and bold plot title
+      plot.title = element_text(
+        face = "bold",
+        size = 16
+      ),
+
+      # Larger x-axis labels
+      axis.text.x = element_text(
+        angle = 45,
+        hjust = 1,
+        size = 11
+      ),
+
+      # Larger y-axis labels
+      axis.text.y = element_text(
+        size = 12
+      ),
+
+      # Larger and bold axis titles
+      axis.title.x = element_text(
+        size = 14,
+        face = "bold"
+      ),
+
+      axis.title.y = element_text(
+        size = 14,
+        face = "bold"
+      )
+    )
+}
+
+
+# Create GPP anomaly plots
+p_gpp_2015 <- plot_event_year("GPP_z", 2015)
+p_gpp_2017 <- plot_event_year("GPP_z", 2017)
+
+# Create NEE anomaly plots
+p_nee_2015 <- plot_event_year("NEE_z", 2015)
+p_nee_2017 <- plot_event_year("NEE_z", 2017)
+
+
+library(patchwork)
+
+# Arrange plots side by side
+final_plot_NEE <- (
+  p_nee_2015 | p_nee_2017
+)
+
+final_plot_GPP <- (
+  p_gpp_2015 | p_gpp_2017
+)
+
+# Display final figures
+final_plot_NEE
+
+```
+<div style="font-size: 0.85em; color: #555; text-align: left; margin-top: 3px; margin-bottom: 30px; line-height: 1.35;">
+**Figure 3. Seasonal anomalies for Net Ecosystem Exchange.**<br>
+Standardized Net Ecosystem Exchange (NEE) anomalies expressed as Z-Scores, 10 days before, during and 10 days after the investigated Dheed events. Positive and negative Z-scores indicate carbon flux values above and below their expected seasonal levels, respectively. Yellow shaded areas indicate the events.
+</div>
+
+
+```{r}
+#| fig-width: 12
+#| fig-height: 5
+#| out-width: "100%"
+
+# Display final figure
+final_plot_GPP
+
+
+```
+<div style="font-size: 0.85em; color: #555; text-align: left; margin-top: 9px; margin-bottom: 30px; line-height: 1.35;">
+**Figure 4. Seasonal anomalies for Gross Primary Productivity.**<br>
+Standardized Gross Primary Productivity (GPP) anomalies expressed as Z-Scores, 10 days before, during and 10 days after the investigated Dheed events. Positive and negative Z-scores indicate carbon flux values above and below their expected seasonal levels, respectively. Yellow shaded areas indicate the events.<br>
+</div>
+
+```{r}
+
+# define a function to summarize anomalies for each event
+summarize_event <- function(data, variable) {
+
+  results <- lapply(seq_len(nrow(cz_events)), function(i) {
+
+    # select the event dates
+    event_data <- data[
+      data$date >= cz_events$first_day_at_tower[i] &
+        data$date <= cz_events$last_day_at_tower[i],
+    ]
+
+    # extract non-missing anomaly values
+    z <- event_data[[variable]]
+    z <- z[!is.na(z)]
+
+    # calculate event statistics
+    data.frame(
+      Event = paste0("E", i),
+      Days = length(z),
+      Mean_Z = if (length(z) > 0) mean(z) else NA,
+      Min_Z = if (length(z) > 0) min(z) else NA,
+      Max_Z = if (length(z) > 0) max(z) else NA,
+      Percent_below_minus1 =
+        if (length(z) > 0) mean(z < -1) * 100 else NA,
+      Percent_above_plus1 =
+        if (length(z) > 0) mean(z > 1) * 100 else NA
+    )
+  })
+
+  do.call(rbind, results)
+}
+
+
+# calculate event responses for GPP and NEE
+gpp_summary <- summarize_event(daily_flux, "GPP_z")
+nee_summary <- summarize_event(daily_flux, "NEE_z")
+
+
+# combine the overall GPP and NEE responses
+overall_response <- data.frame(
+  Event = gpp_summary$Event,
+  Duration_days = gpp_summary$Days,
+  GPP_mean_Z = round(gpp_summary$Mean_Z, 2),
+  GPP_response = ifelse(gpp_summary$Mean_Z < 0,
+                        "Negative", "Positive"),
+  NEE_mean_Z = round(nee_summary$Mean_Z, 2),
+  NEE_response = ifelse(nee_summary$Mean_Z < 0,
+                        "Negative", "Positive")
+)
+
+# display the overall response table
+knitr::kable(
+  overall_response,
+  format = "html",
+  caption = " ",
+  col.names = c(
+    "Event",
+    "Duration (days)",
+    "GPP mean Z-score",
+    "GPP response",
+    "NEE mean Z-score",
+    "NEE response"
+  ),
+  align = "c",
+  table.attr = 'class="table table-sm table-striped"'
+) |>
+  kableExtra::kable_styling(
+    bootstrap_options = c("hover", "condensed"),
+    full_width = FALSE,
+    position = "center",
+    font_size = 13
+  ) |>
+  kableExtra::row_spec(0, bold = TRUE) |>
+  kableExtra::column_spec(1, bold = TRUE)
+
+```
+<div style="font-size: 0.85em; color: #555; text-align: left; margin-top: 3px; margin-bottom: 30px; line-height: 1.35;">
+**Table 3. Response Charcteristics of Gross Primary Productivity and Net Ecosystem Exchange** during the investigated Dheed events.
+</div>
+
+#### **4.3 Carbon Flux Recovery following Deed Events**
+
+Post-event recovery patterns differed between NEE and GPP. NEE returned to its typical seasonal range following all drought events in both 2015 and 2017. In contrast, GPP showed less consistent recovery, with photosynthetic activity remaining outside its typical seasonal range during parts of the post-event periods in both years.<br> Overall, NEE recovered more consistently than GPP, suggesting that net ecosystem carbon exchange returned to typical seasonal conditions more readily than photosynthetic activity alone. This difference may reflect the fact that NEE integrates both photosynthetic uptake and ecosystem respiration, whereas GPP represents photosynthetic carbon uptake only. Furthermore, the close succession of drought events in 2015 may have limited the time available for GPP to return to its typical seasonal range between events.
+
+<br>
+
+```{r}
+# prepare an empty table for post-event observations
+recovery_data <- data.frame()
+
+# extract the 30 days following each Dheed event
+for (i in seq_len(nrow(cz_events))) {
+
+  # identify the last day of the event
+  event_end <- cz_events$last_day_at_tower[i]
+
+  # define the 30-day recovery period after the event
+  recovery_start <- event_end + 1
+  recovery_end <- event_end + 30
+
+  # select daily observations within the recovery period
+  post_event <- daily_flux[
+    daily_flux$date >= recovery_start &
+      daily_flux$date <= recovery_end,
+  ]
+
+  # add the event identifier
+  post_event$Event <- paste0("E", i)
+
+  # combine observations from all events
+  recovery_data <- rbind(recovery_data, post_event)
+}
+
+
+# define a function to calculate recovery
+calculate_recovery <- function(data, variable) {
+
+  # prepare an empty results table
+  results <- data.frame()
+
+  # calculate recovery separately for each event
+  for (event in unique(data$Event)) {
+
+    # select observations for the current event
+    event_data <- data[data$Event == event, ]
+    event_data <- event_data[order(event_data$date), ]
+
+    # extract standardized anomalies
+    z <- event_data[[variable]]
+
+    # identify days within the recovery range
+    recovered <- !is.na(z) & abs(z) <= 0.5
+
+    # calculate the percentage of days within the recovery range
+    recovery_percentage <- if (sum(!is.na(z)) > 0) {
+      mean(recovered[!is.na(z)]) * 100
+    } else {
+      NA_real_
+    }
+
+    # identify the first period of 5 consecutive recovery days
+    recovery_day <- NA_integer_
+
+    if (length(recovered) >= 5) {
+      for (j in 1:(length(recovered) - 4)) {
+
+        # check whether 5 consecutive days meet the criterion
+        if (all(recovered[j:(j + 4)])) {
+          recovery_day <- j
+          break
+        }
+      }
+    }
+
+    # calculate the number of days until recovery
+    recovery_time <- if (!is.na(recovery_day)) {
+      as.integer(event_data$date[recovery_day] -
+                   min(event_data$date)) + 1
+    } else {
+      NA_integer_
+    }
+
+    # calculate the mean anomaly during the recovery period
+    mean_anomaly <- if (sum(!is.na(z)) > 0) {
+      mean(z, na.rm = TRUE)
+    } else {
+      NA_real_
+    }
+
+    # classify the recovery response
+    recovery_status <- if (!is.na(recovery_time)) {
+      "Recovered"
+    } else if (!is.na(recovery_percentage) &&
+               recovery_percentage > 0) {
+      "Partial recovery"
+    } else {
+      "No recovery"
+    }
+
+    # store the results
+    results <- rbind(
+      results,
+      data.frame(
+        Event = event,
+        Recovery_days = recovery_time,
+        Recovery_percentage = round(recovery_percentage, 1),
+        Mean_post_event_Z = round(mean_anomaly, 2),
+        Recovery_status = recovery_status
+      )
+    )
+  }
+
+  return(results)
+}
+
+# calculate GPP and NEE recovery
+gpp_recovery <- calculate_recovery(recovery_data, "GPP_z")
+nee_recovery <- calculate_recovery(recovery_data, "NEE_z")
+
+# combine GPP and NEE recovery results
+recovery_summary <- data.frame(
+  Event = gpp_recovery$Event,
+  GPP_recovery_days = gpp_recovery$Recovery_days,
+  GPP_recovery_percentage = gpp_recovery$Recovery_percentage,
+  GPP_status = gpp_recovery$Recovery_status,
+  NEE_recovery_days = nee_recovery$Recovery_days,
+  NEE_recovery_percentage = nee_recovery$Recovery_percentage,
+  NEE_status = nee_recovery$Recovery_status
+)
+```
+
+
+
+```{r, fig.width=14, fig.height=12, out.width="100%"}
+
+# Define a function to plot recovery and highlight Dheed events
+plot_recovery_year <- function(variable, flux_name, year) {
+
+  # Select events from the requested year
+  selected_events <- cz_events[
+    format(cz_events$first_day_at_tower, "%Y") == as.character(year),
+    ,
+    drop = FALSE
+  ]
+
+  # Identify the corresponding event labels
+  selected_ids <- paste0(
+    "E",
+    which(format(cz_events$first_day_at_tower, "%Y") ==
+            as.character(year))
+  )
+
+  # Select recovery observations for the requested year
+  plot_data <- recovery_data[
+    recovery_data$Event %in% selected_ids,
+  ]
+
+  # Ensure all date columns use the Date class
+  plot_data$date <- as.Date(plot_data$date)
+  selected_events$first_day_at_tower <-
+    as.Date(selected_events$first_day_at_tower)
+  selected_events$last_day_at_tower <-
+    as.Date(selected_events$last_day_at_tower)
+
+  # Define the recovery range
+  recovery_band <- data.frame(
+    date = seq(
+      min(plot_data$date, na.rm = TRUE),
+      max(plot_data$date, na.rm = TRUE),
+      by = "day"
+    ),
+    lower = -0.5,
+    upper = 0.5
+  )
+
+  # Create the recovery plot
+  ggplot(
+    plot_data,
+    aes(x = date, y = .data[[variable]])
+  ) +
+
+    # Highlight the recovery range
+    geom_ribbon(
+      data = recovery_band,
+      aes(x = date, ymin = lower, ymax = upper),
+      inherit.aes = FALSE,
+      fill = "lightgreen",
+      alpha = 0.25
+    ) +
+
+    # Highlight the original Dheed event periods
+    geom_rect(
+      data = selected_events,
+      aes(
+        xmin = first_day_at_tower,
+        xmax = last_day_at_tower + 1,
+        ymin = -Inf,
+        ymax = Inf
+      ),
+      inherit.aes = FALSE,
+      fill = "orange",
+      alpha = 0.3
+    ) +
+
+    # Show the zero anomaly reference
+    geom_hline(
+      yintercept = 0,
+      linewidth = 0.6
+    ) +
+
+    # Show the recovery thresholds
+    geom_hline(
+      yintercept = c(-0.5, 0.5),
+      linetype = "dashed",
+      color = "darkgreen",
+      linewidth = 0.7
+    ) +
+
+    # Connect daily standardized anomalies
+    geom_line(
+      linewidth = 0.9,
+      na.rm = TRUE
+    ) +
+
+    # Show daily observations
+    geom_point(
+      size = 1.8,
+      na.rm = TRUE
+    ) +
+
+    # Add plot labels
+    labs(
+      title = paste(year),
+      subtitle = " ",
+      x = "Date",
+      y = paste(variable, "Z-score")
+    ) +
+
+    # Display x-axis dates every 5 days
+    scale_x_date(
+      date_breaks = "5 days",
+      date_labels = "%d %b"
+    ) +
+
+    # Improve plot appearance
+    theme_bw() +
+
+    theme(
+      # Larger and bold plot title
+      plot.title = element_text(
+        face = "bold",
+        size = 16
+      ),
+
+      # Larger x-axis labels
+      axis.text.x = element_text(
+        angle = 45,
+        hjust = 1,
+        size = 11
+      ),
+
+      # Larger y-axis labels
+      axis.text.y = element_text(
+        size = 12
+      ),
+
+      # Larger and bold axis titles
+      axis.title.x = element_text(
+        size = 14,
+        face = "bold"
+      ),
+
+      axis.title.y = element_text(
+        size = 14,
+        face = "bold"
+      )
+    )
+}
+
+
+# Create GPP recovery plots
+p_gpp_recovery_2015 <- plot_recovery_year("GPP_z", "GPP", 2015)
+p_gpp_recovery_2017 <- plot_recovery_year("GPP_z", "GPP", 2017)
+
+# Create NEE recovery plots
+p_nee_recovery_2015 <- plot_recovery_year("NEE_z", "NEE", 2015)
+p_nee_recovery_2017 <- plot_recovery_year("NEE_z", "NEE", 2017)
+
+
+# Combine the plots: NEE on top, GPP below; years in columns
+combined_recovery_plot <-
+  (p_nee_recovery_2015 | p_nee_recovery_2017) /
+  (p_gpp_recovery_2015 | p_gpp_recovery_2017)
+
+# Display the combined figure
+print(combined_recovery_plot)
+
+```
+
+<div style="font-size: 0.85em; color: #555; text-align: left; margin-top: 3px; margin-bottom: 30px; line-height: 1.35;">
+**Figure 5. Recovery of Gross Primary Productivity and Net Ecosystem Exchange.**<br>
+Recovery is assessed using standardized seasonal anomalies (Z-scores), with the recovery range defined as −0.5 to +0.5 (green band). Recovery is achieved when anomalies remain within this range for at least five consecutive days during the 30-day post-event period. (Z = 0: The variable is at its seasonal reference average; Z = −0.5: The variable is half a standard deviation below its seasonal reference average; Z = +0.5: The variable is half a standard deviation above its seasonal reference average.
+</div>
+
+```{r}
+# prepare the recovery summary for display
+recovery_table <- recovery_summary
+
+# replace missing values with readable labels
+recovery_table$GPP_recovery_days[
+  is.na(recovery_table$GPP_recovery_days)
+] <- "Not reached"
+
+recovery_table$NEE_recovery_days[
+  is.na(recovery_table$NEE_recovery_days)
+] <- "Not reached"
+
+recovery_table$GPP_recovery_percentage[
+  is.na(recovery_table$GPP_recovery_percentage)
+] <- NA
+
+recovery_table$NEE_recovery_percentage[
+  is.na(recovery_table$NEE_recovery_percentage)
+] <- NA
+
+# display the recovery summary
+knitr::kable(
+  recovery_table,
+  format = "html",
+  caption = "P",
+  col.names = c(
+    "Event",
+    "GPP recovery (days)",
+    "GPP days within range (%)",
+    "GPP status",
+    "NEE recovery (days)",
+    "NEE days within range (%)",
+    "NEE status"
+  ),
+  align = "c",
+  na = "—",
+  table.attr = 'class="table table-sm table-striped"'
+) |>
+  kableExtra::kable_styling(
+    bootstrap_options = c("hover", "condensed"),
+    full_width = FALSE,
+    position = "center",
+    font_size = 13
+  ) |>
+  kableExtra::row_spec(0, bold = TRUE) |>
+  kableExtra::column_spec(1, bold = TRUE)
+```
+<div style="font-size: 0.85em; color: #555; text-align: left; margin-top: 3px; margin-bottom: 30px; line-height: 1.35;">
+**Table 4. Characteristics of post-event recovery for Gross Primary Productivity and Net Ecosystem Exchange**
+</div>
+
+
+
+# **5. Conclusions & Limitations**
+
+The analysis demonstrated that extreme dry-hot events were associated with pronounced changes in ecosystem carbon fluxes. Differences in event duration, temperature and drought severity across multiple timescales were reflected in distinct GPP and NEE responses. 
+
+Seasonal-adjusted anomalies revealed substantial deviations from typical seasonal conditions during and after the events. The strongest negative GPP anomalies occurred under the most pronounced drought conditions, particularly during E4, characterized by the strongest medium- and long-term drought, and following E1, which exhibited the strongest short-term drought signal. Both events were associated with incomplete GPP recovery within the 30-day observation period. These findings demonstrate that the effects of extreme dry-hot conditions can extend well beyond the event period, with persistent reductions in photosynthetic activity and carbon uptake. They further highlight the importance of drought conditions across multiple timescales in shaping forest carbon flux responses and post-event recovery.
+
+The recovery analysis revealed a clear contrast between GPP and NEE responses. NEE returned to its typical seasonal range within 10–18 days, whereas GPP recovery was achieved less consistently and remained incomplete in some cases within the 30-day observation period. This demonstrates that recovery in net ecosystem carbon exchange does not necessarily reflect the recovery of photosynthetic activity. The contrasting responses highlight that ecosystem carbon fluxes respond differently to extreme dry-hot conditions and that recovery depends on antecedent drought conditions and the flux considered. Thus, assessing ecosystem resilience based on NEE alone may overlook persistent reductions in photosynthetic activity. These findings emphasize the importance of considering multiple carbon fluxes when evaluating forest ecosystem responses and recovery. 
+
+Overall, these findings highlight that extreme dry-hot events can have persistent effects on forest carbon fluxes beyond the event period. Drought conditions across multiple timescales and the carbon flux considered play important roles in shaping ecosystem responses and recovery. Considering both GPP and NEE is therefore essential for a comprehensive assessment of forest ecosystem resilience to extreme dry-hot events.
+
+**Methodological Limitations** <br>
+Several limitations should be considered when interpreting the results. The analysis is based on four extreme dry-hot events at a single site, limiting the generalizability of the findings to other broadleaf forests. Furthermore, PEI describes meteorological drought conditions but does not directly represent soil water availability or actual tree water stress. Finally, the recovery assessment relies on predefined thresholds and a 30-day observation period, which may not fully capture longer-term ecological recovery processes. The spatial resolution of 0.25° × 0.25° may not fully represent local differences at the study site. This is particularly important when relating the Dheed events to local GPP and NEE responses: the climatic extremes are identified at the regional scale, whereas the carbon flux measurements represent the local ecosystem.
+
+
+# **Data Source**
+Data were obtained through the FLUXNET Shuttle using snapshot fluxnet_shuttle_snapshot_20261113T111801, data version v1.3, and run r1. The corresponding site-specific dataset citations are provided in the References section.
+
+
+Dheed database was obtained from the Zenodo repository, https://doi.org/10.5281/zenodo.14884254, using the LabelCube and EventStats datasets. The corresponding scientific publication reference is provided in the References section.
+
+
+# **References**
+
+Kowalska, N., Bellan, M., Czerný, R., Darenová, E., Fischer, M., Fischer, M., Foltýnová, L., Jocher, G., Krejza, J., Mensah, C., Nezval, O., Pavelka, M., Staník, K., Trusina, J., Šigut, L., & Šlížek, J. (2026). Fluxnet Archive Product from Lanzhot, 2015-01-01–2026-09-06. FLUXNET. https://hdl.handle.net/11676/nyTyuAYYMFqBPZDS9y0543dx
+
+Pastorello, G., Trotta, C., Canfora, E., et al. (2020). The FLUXNET2015 dataset and the ONEFlux processing pipeline for eddy covariance data. Scientific Data, 7, 225. https://doi.org/10.1038/s41597-020-0534-3
+
+Weynants, M. et al. (2025) DHEED: an ERA5 based global database of compound dry and hot extreme events from 1950 to 2023. ESSD 17, 6621. https://doi.org/10.5194/essd-17-6621-2025 · data: https://doi.org/10.5281/zenodo.14884254
+
+
+
+# **Acknowledgement**
+
+FLUXNET data products were produced and harmonized by eddy covariance regional networks and data processing centers, including AmeriFlux, ChinaFlux, European Fluxes Database, ICOS, JapanFlux, KoFlux, OzFlux, SAEON, and TERN. These products also include a modified version of ERA5 hourly data provided by the Copernicus Climate Change Service.
